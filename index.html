@@ -15,8 +15,9 @@
 <main>
   <div id="startupNotice" class="startup-notice" hidden>To use this dashboard, double-click <strong>Start Dashboard.cmd</strong> in the dashboard folder. It opens the working dashboard in your browser.</div>
   <header><div class="eyebrow">YOUR CONTROL CENTER</div><div class="heading"><div><h1 id="heading">Personal workspace</h1><p id="subtitle">Your conversations and projects, in one place.</p></div><button class="secondary" id="settings">⚙ Workspace settings</button></div></header>
+  <div class="actions toolbar"><button class="secondary" id="syncLocal">↻ Sync local history</button><button class="secondary" id="transfer">Export workspace</button><span class="hint" id="syncStatus"></span></div>
   <div class="searchbox"><span class="searchicon">⌕</span><input id="search" placeholder="Search conversations, projects and notes…" autocomplete="off"><kbd>Ctrl K</kbd></div>
-  <label class="all-search"><input type="checkbox" id="allSearch"> Search across all workspaces</label>
+  <label class="all-search"><input type="checkbox" id="allSearch" checked> Search across all workspaces</label>
   <section id="crossResults" hidden></section>
   <section><div class="section-title"><div><div class="eyebrow">QUICK ACCESS</div><h2>AI conversations</h2></div></div><div id="providers" class="provider-grid"></div></section>
   <section><div class="section-title"><div><div class="eyebrow">DEVELOPMENT</div><h2>Coding projects <span class="count" id="projectCount">0</span></h2></div><div class="actions"><button class="secondary" id="scan">Find projects</button><button class="primary" id="addProject">＋ Add project</button></div></div><div id="projects"></div></section>
