@@ -11,3 +11,4 @@ dialog{background:#1a2232;color:#e9edf5;border:1px solid #39465f;border-radius:1
 @media(max-width:560px){body{display:block}.sidebar{position:static;width:100%;height:auto;min-height:0;padding:12px}.brand{padding:0 0 10px}.side-label,.side-bottom{display:none}nav{display:flex;flex-wrap:wrap}.profile{width:auto}.add-profile{padding:6px}main{padding:22px 14px}}
 .searchbox{margin-bottom:8px}.all-search{display:flex;align-items:center;gap:7px;color:var(--muted);margin:0 0 26px;cursor:pointer}.all-search input{accent-color:#a9b9ff}#crossResults[hidden]{display:none}
 .startup-notice{background:#34304a;border:1px solid #7869a9;border-radius:10px;padding:14px 16px;line-height:1.5;margin-bottom:22px;color:#ede5ff}.startup-notice[hidden]{display:none}
+.toolbar{justify-content:flex-start;flex-wrap:wrap;margin-top:14px}
