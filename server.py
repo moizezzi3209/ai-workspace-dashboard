@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+import local_index
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / 'data'
@@ -18,6 +19,8 @@ DATA.mkdir(exist_ok=True)
 DB = DATA / 'workspace.sqlite3'
 PROVIDERS = {'ChatGPT': 'https://chatgpt.com/', 'Claude': 'https://claude.ai/', 'Gemini': 'https://gemini.google.com/'}
 AGENTS = ['Codex', 'Claude Code', 'Antigravity', 'Gemini CLI', 'VS Code', 'Other']
+SYNC_LOCK = threading.Lock()
+SYNC_STATUS = {'message':'Waiting for first sync'}
 
 
 @contextmanager
@@ -39,6 +42,48 @@ def initialize():
         CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, profile TEXT NOT NULL, provider TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT DEFAULT '', updated TEXT);
         ''')
         db.executemany('INSERT OR IGNORE INTO profiles(id,name) VALUES (?,?)', [('personal','Personal'),('work','Work')])
+
+
+def sync_local():
+    if not SYNC_LOCK.acquire(blocking=False):
+        return {'message':'Sync is already running.'}
+    try:
+        with connect() as db:
+            result = local_index.sync(db)
+        write_snapshots()
+        SYNC_STATUS.clear()
+        SYNC_STATUS.update(result, message='Local history indexed', time=stamp())
+        return dict(SYNC_STATUS)
+    except Exception as exc:
+        SYNC_STATUS.update(message='Sync failed: '+str(exc))
+        return dict(SYNC_STATUS)
+    finally:
+        SYNC_LOCK.release()
+
+
+def write_snapshots():
+    folder = DATA / 'snapshots'
+    folder.mkdir(exist_ok=True)
+    with connect() as db:
+        for p in rows(db,'SELECT id,name FROM profiles'):
+            snapshot = {
+                'format':'ai-workspace-v1', 'workspaceId':p['id'], 'name':p['name'],
+                'projects':rows(db,'SELECT * FROM projects WHERE profile=? ORDER BY id',(p['id'],)),
+                'chats':rows(db,'SELECT * FROM chats WHERE profile=? ORDER BY id',(p['id'],))
+            }
+            content = json.dumps(snapshot,ensure_ascii=False,indent=2)
+            target = folder / (p['id']+'.json')
+            if target.exists() and target.read_text(encoding='utf-8') == content:
+                continue
+            temp = target.with_suffix('.tmp')
+            temp.write_text(content,encoding='utf-8')
+            temp.replace(target)
+
+
+def sync_loop():
+    while True:
+        sync_local()
+        time.sleep(300)
 
 
 def stamp():
@@ -145,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
         route = urlparse(self.path)
         if route.path == '/api/state':
             with connect() as db:
-                self.send_json({'profiles': rows(db,'SELECT * FROM profiles ORDER BY rowid'), 'projects': rows(db,'SELECT * FROM projects ORDER BY updated DESC'), 'chats': rows(db,'SELECT * FROM chats ORDER BY updated DESC'), 'agents': AGENTS})
+                self.send_json({'profiles': rows(db,'SELECT * FROM profiles ORDER BY rowid'), 'projects': rows(db,'SELECT * FROM projects ORDER BY updated DESC'), 'chats': rows(db,'SELECT * FROM chats ORDER BY updated DESC'), 'agents': AGENTS, 'sync':dict(SYNC_STATUS)})
             return
         files = {'/': ('index.html','text/html'), '/app.js': ('app.js','text/javascript'), '/style.css': ('style.css','text/css')}
         if route.path not in files:
@@ -194,6 +239,14 @@ class Handler(BaseHTTPRequestHandler):
                             subprocess.Popen(args + [url])
                         else:
                             webbrowser.open(url)
+                    elif route == '/api/sync':
+                        result = sync_local()
+                    elif route == '/api/move':
+                        table = {'chat':'chats','project':'projects'}.get(payload.get('type'))
+                        if not table: raise ValueError('Unknown item type.')
+                        target = payload.get('target','')
+                        valid_profile(db,target)
+                        db.execute(f'UPDATE {table} SET profile=? WHERE id=? AND profile=?',(target,payload.get('id'),profile))
                     elif route == '/api/scan':
                         paths = discover(payload.get('path','')) if payload.get('path','').strip() else []
                         self.send_json({'paths':paths})
@@ -238,6 +291,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         self.send_json({'error':'Unknown action.'},404)
                         return
+            if route in ('/api/project','/api/chat','/api/import','/api/delete','/api/move','/api/profile'):
+                write_snapshots()
             self.send_json(result)
         except (ValueError, OSError, TypeError, KeyError, sqlite3.Error) as exc:
             self.send_json({'error':str(exc)},400)
@@ -245,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     initialize()
+    threading.Thread(target=sync_loop,daemon=True).start()
     server = ThreadingHTTPServer(('127.0.0.1',0),Handler)
     address = f'http://127.0.0.1:{server.server_port}/'
     print('AI Workspace Dashboard is running. Keep this window open. Press Ctrl+C to stop.')
