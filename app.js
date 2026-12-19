@@ -1,7 +1,11 @@
 const $ = id => document.getElementById(id);
-let state = {profiles:[],projects:[],chats:[],agents:[]}, selected = 'personal';
+let state = {profiles:[],projects:[],chats:[],agents:[]}, selected = 'personal', firstLoad=true;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const profile = () => state.profiles.find(p=>p.id===selected);
+const matchesQuery = (fields,q) => {
+  const text=fields.join(' ').toLocaleLowerCase();
+  return q.split(/\s+/).every(word=>text.includes(word));
+};
 let toastTimer;
 function toast(message){$('toast').textContent=message;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',4200)}
 async function api(route, data){
@@ -13,6 +17,8 @@ async function api(route, data){
 async function refresh(){
   state=await api('state');
   if(!profile())selected=state.profiles[0].id;
+  if(firstLoad&&state.profiles.some(p=>p.id==='inbox')&&state.chats.some(c=>c.profile==='inbox'))selected='inbox';
+  firstLoad=false;
   render();
 }
 function modal(title,html){
@@ -33,6 +39,7 @@ const buttons = (label='Save') => '<div class="modal-buttons"><button type="subm
 const option = (v,selectedValue) => '<option value="'+esc(v)+'" '+(v===selectedValue?'selected':'')+'>'+esc(v)+'</option>';
 const providers=['ChatGPT','Claude','Gemini'];
 function render(){
+  if($('syncStatus'))$('syncStatus').textContent=state.sync?.message||'';
   $('profiles').innerHTML=state.profiles.map(p=>'<button class="profile '+(p.id===selected?'active':'')+'" data-id="'+esc(p.id)+'"><span class="dot '+(p.id==='work'?'work':'')+'"></span>'+esc(p.name)+'</button>').join('');
   $('profiles').querySelectorAll('button').forEach(b=>b.onclick=()=>{selected=b.dataset.id;$('search').value='';render()});
   $('heading').textContent=profile().name+' workspace';
@@ -49,30 +56,55 @@ function renderLists(){
   const projects=state.projects.filter(p=>p.profile===selected);
   const chats=state.chats.filter(c=>c.profile===selected);
   $('projectCount').textContent=projects.length;$('chatCount').textContent=chats.length;
-  const ps=projects.filter(p=>[p.name,p.path,p.agent,p.notes].join(' ').toLowerCase().includes(q));
-  const cs=chats.filter(c=>[c.title,c.body,c.provider].join(' ').toLowerCase().includes(q));
+  const ps=projects.filter(p=>matchesQuery([p.name,p.path,p.agent,p.notes],q));
+  const cs=chats.filter(c=>matchesQuery([c.title,c.body,c.provider],q));
   $('projects').innerHTML=ps.length?'<div class="cards">'+ps.map(p=>'<div class="card"><div class="card-info"><strong>'+esc(p.name)+'</strong><small>'+esc(p.path)+'</small><span class="tag">'+esc(p.agent)+'</span></div><div class="card-actions"><button class="secondary" data-action="agent" data-id="'+p.id+'">Open agent</button><button class="secondary" data-action="folder" data-id="'+p.id+'">Folder</button><button class="icon" data-action="edit" data-id="'+p.id+'">Edit</button><button class="icon" data-action="delete" data-id="'+p.id+'">×</button></div></div>').join('')+'</div>':'<div class="empty"><strong>'+(q?'No matching projects':'No projects added yet')+'</strong>Find Git projects in a folder or add an existing project manually.</div>';
   $('chats').innerHTML=cs.length?'<div class="cards">'+cs.map(c=>'<div class="card"><div class="card-info"><strong>'+esc(c.title)+'</strong><small>'+esc(c.updated?.slice(0,10))+'</small><span class="tag">'+esc(c.provider)+'</span></div><div class="card-actions"><button class="secondary" data-action="read" data-id="'+c.id+'">Read</button><button class="icon" data-action="delete" data-id="'+c.id+'">×</button></div></div>').join('')+'</div>':'<div class="empty"><strong>'+(q?'No matching conversations':'Your library is ready')+'</strong>Import a chat export or add a conversation manually to make it searchable.</div>';
+  $('projects').querySelectorAll('.card').forEach(card=>{
+    const id=card.querySelector('[data-id]')?.dataset.id;
+    if(id)card.querySelector('.card-actions').insertAdjacentHTML('beforeend','<button class="icon" data-action="move" data-id="'+id+'">Move</button>');
+  });
   $('projects').querySelectorAll('button').forEach(b=>b.onclick=()=>act(async()=>{
     const p=projects.find(x=>x.id===b.dataset.id);
     if(b.dataset.action==='folder')await api('open-folder',{path:p.path});
     if(b.dataset.action==='agent')await api('open-agent',{path:p.path,agent:p.agent});
     if(b.dataset.action==='edit')projectForm(p);
+    if(b.dataset.action==='move')moveItem('project',p.id);
     if(b.dataset.action==='delete')await remove('project',p.id,p.name);
   }));
+  $('chats').querySelectorAll('.card').forEach(card=>{
+    const id=card.querySelector('[data-id]')?.dataset.id;
+    if(id)card.querySelector('.card-actions').insertAdjacentHTML('beforeend','<button class="icon" data-action="move" data-id="'+id+'">Move</button>');
+  });
   $('chats').querySelectorAll('button').forEach(b=>b.onclick=()=>act(async()=>{
     const c=chats.find(x=>x.id===b.dataset.id);
     if(b.dataset.action==='read')readChat(c);
+    else if(b.dataset.action==='move')moveItem('chat',c.id);
     else await remove('chat',c.id,c.title);
   }));
 }
+function moveItem(type,id){
+  modal('Move to workspace','<form><label>Destination<select name="target">'+state.profiles.filter(p=>p.id!==selected).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>'+buttons('Move')+'</form>');
+  submit(async data=>{await api('move',{type,id,target:data.target});close();await refresh();toast('Moved to workspace.')});
+}
+function exportWorkspace(){
+  const snapshot={format:'ai-workspace-v1',name:profile().name,projects:state.projects.filter(p=>p.profile===selected),chats:state.chats.filter(c=>c.profile===selected)};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='ai-workspace-'+selected+'.json';a.click();URL.revokeObjectURL(url);
+}
+$('transfer').onclick=exportWorkspace;
+$('syncLocal').onclick=()=>act(async()=>{
+  $('syncLocal').disabled=true;
+  try{const r=await api('sync',{});await refresh();toast(r.message+(r.added!==undefined?' · '+r.added+' added, '+r.updated+' updated':''));}
+  finally{$('syncLocal').disabled=false}
+});
 function renderCrossResults(q){
   const el=$('crossResults');
   el.hidden=!q||!$('allSearch').checked;
   if(el.hidden)return;
   const matches=[
-    ...state.projects.filter(p=>[p.name,p.path,p.agent,p.notes].join(' ').toLowerCase().includes(q)).map(p=>({profile:p.profile,title:p.name,kind:'Project'})),
-    ...state.chats.filter(c=>[c.title,c.body,c.provider].join(' ').toLowerCase().includes(q)).map(c=>({profile:c.profile,title:c.title,kind:c.provider}))
+    ...state.projects.filter(p=>matchesQuery([p.name,p.path,p.agent,p.notes],q)).map(p=>({profile:p.profile,title:p.name,kind:'Project'})),
+    ...state.chats.filter(c=>matchesQuery([c.title,c.body,c.provider],q)).map(c=>({profile:c.profile,title:c.title,kind:c.provider}))
   ];
   el.innerHTML='<div class="section-title"><div><div class="eyebrow">ALL WORKSPACES</div><h2>Search results</h2></div></div>'+
     (matches.length?'<div class="cards">'+matches.slice(0,100).map(m=>'<div class="card"><div class="card-info"><strong>'+esc(m.title)+'</strong><small>'+esc(state.profiles.find(p=>p.id===m.profile)?.name)+' · '+esc(m.kind)+'</small></div><button class="secondary" data-profile="'+esc(m.profile)+'">Open workspace</button></div>').join('')+'</div>':'<div class="empty">No matching records.</div>');
@@ -129,4 +161,5 @@ if(location.protocol==='file:'){
   document.querySelectorAll('button,input').forEach(el=>el.disabled=true);
 }else{
   refresh().catch(err=>toast(err.message));
+  if(!window.pagesApi)setInterval(()=>refresh().catch(()=>{}),30000);
 }
