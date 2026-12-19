@@ -57,6 +57,29 @@
       }else if(route==='delete'){
         const table=data.type==='chat'?'chats':'projects';
         state[table]=state[table].filter(x=>x.id!==data.id||x.profile!==p);
+      }else if(route==='move'){
+        if(!state.profiles.some(x=>x.id===data.target))throw Error('Workspace not found.');
+        const table=data.type==='chat'?'chats':'projects';
+        const row=state[table].find(x=>x.id===data.id&&x.profile===p);
+        if(row)row.profile=data.target;
+      }else if(route==='snapshot'){
+        const snap=data.snapshot;
+        if(snap?.format!=='ai-workspace-v1'||!Array.isArray(snap.chats)||!Array.isArray(snap.projects))throw Error('Invalid workspace export.');
+        const source=data.linked?(snap.workspaceId||snap.name||'local'):null;
+        if(source){
+          for(const table of ['chats','projects'])state[table]=state[table].filter(x=>!(x.profile===p&&x.linkedSource===source));
+        }
+        let count=0;
+        for(const table of ['chats','projects']){
+          for(const item of snap[table]){
+            if(!item||typeof item.id!=='string')continue;
+            const row={...item,id:p+'-'+item.id,profile:p,...(source?{linkedSource:source}:{})};
+            const index=state[table].findIndex(x=>x.id===row.id);
+            if(index<0)state[table].push(row);else state[table][index]=row;
+            count++;
+          }
+        }
+        result={count};
       }else throw Error('This action requires the Windows app.');
     }
     try{localStorage.setItem(key,JSON.stringify(state))}catch{throw Error('Browser storage is full. Import a smaller file.')}
