@@ -18,6 +18,8 @@ Python 3 is required. This PC already has Python 3.12 available in the terminal.
 
 The Windows app indexes visible messages from local Codex and Claude Code session logs, and Markdown notes from Antigravity's local project artifacts. Compressed Codex logs require Node 24 or newer. It checks for changes every five minutes while running. Indexed entries start in **Local inbox** so you can move them to Work or Personal. Use **Sync local history** for an immediate check.
 
+To refresh snapshots without keeping the dashboard window open, double-click **Start Sync.cmd**. Double-click **Stop Sync.cmd** to stop the background indexer. It does not restart automatically after Windows restarts.
+
 Search covers titles, message text, project paths and notes. Search across all workspaces is enabled by default. Native web chatbot histories and full Antigravity conversations require exports or manual entry.
 
 ## Link the GitHub Pages dashboard
@@ -25,7 +27,7 @@ Search covers titles, message text, project paths and notes. Search across all w
 1. Start the Windows app and let it index. It writes one JSON snapshot per workspace under `data/snapshots`.
 2. Open the GitHub Pages dashboard in Chrome or Edge and select **Link local snapshot**.
 3. Choose `data/snapshots/inbox.json` to link the Local inbox. Link `work.json` and `personal.json` separately if needed.
-4. Keep both the Windows app and the page open for periodic refresh. Reconnect file access if the browser asks.
+4. Keep the page open and run the Windows app or **Start Sync.cmd** for periodic refresh. Reconnect file access if the browser asks.
 
 Linked snapshots are read in the browser and are not uploaded by the dashboard. Browsers without file linking can use **Import workspace** for a one-time copy. Each browser profile keeps its own links and storage.
 
